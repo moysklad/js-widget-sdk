@@ -43,8 +43,8 @@ const sdk = WidgetSDK.create();
 const sdk = WidgetSDK.create();
 
 sdk.onOpen(async (message) => {
-  await loadWidgetData(message); // то, без чего виджет нельзя показывать
-  sdk.openFeedback();
+  await loadWidgetData(message); // пока загружаются данные - виджет не отображается
+  sdk.openFeedback(message.messageId);
 });
 
 sdk.onChange((message) => {
@@ -202,7 +202,7 @@ const sdk = WidgetSDK.create({ debug: true });
 - `requestUserContextToken` — протокол `user-context`: запрашивает у хоста одноразовый opaque-токен для получения контекста пользователя.
 - `showDialog` — протокол `standard-dialogs`: показывает стандартный диалог хоста.
 - `navigateTo` — протокол `navigation-service`: навигация в хосте.
-- `openFeedback` — протокол `open-feedback`: виджет сообщает, что готов к показу. До этого ответа хост держит заглушку и не принимает сообщения, которым нужно состояние `Opened`. Вызывайте после своей подготовки, без таймера. Если готовиться нечему, протокол не нужен.
+- `openFeedback` — протокол `open-feedback`: виджет сообщает, что готов к отображению в хост-окне.
 - `setDirty` — протокол `dirty-state`: сообщает о несохраненных изменениях в виджете.
 - `clearDirty` — снимает признак несохраненных изменений (dirty-state).
 - `showPopup` — открывает кастомное модальное окно.
