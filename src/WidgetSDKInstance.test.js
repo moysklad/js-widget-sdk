@@ -233,12 +233,13 @@ describe('subscription helpers (on*/off)', () => {
     });
   });
 
-  test('only the last Open is replayed and other events are not', () => {
+  test('only the last Open and Change are replayed and other events are not', () => {
     sdk._handleMessage({ data: { name: 'Open', messageId: 1 } });
     sdk._handleMessage({ data: { name: 'Open', messageId: 2 } });
     sdk._handleMessage({ data: { name: 'Change', messageId: 3 } });
-    sdk._handleMessage({ data: { name: 'OpenPopup', messageId: 4 } });
-    sdk._handleMessage({ data: { name: 'Save', messageId: 5 } });
+    sdk._handleMessage({ data: { name: 'Change', messageId: 4 } });
+    sdk._handleMessage({ data: { name: 'OpenPopup', messageId: 5 } });
+    sdk._handleMessage({ data: { name: 'Save', messageId: 6 } });
 
     const openHandler = jest.fn();
     const changeHandler = jest.fn();
@@ -252,43 +253,117 @@ describe('subscription helpers (on*/off)', () => {
 
     expect(openHandler).toHaveBeenCalledTimes(1);
     expect(openHandler).toHaveBeenCalledWith({ name: 'Open', messageId: 2 });
-    expect(changeHandler).not.toHaveBeenCalled();
+    expect(changeHandler).toHaveBeenCalledTimes(1);
+    expect(changeHandler).toHaveBeenCalledWith({
+      name: 'Change',
+      messageId: 4
+    });
     expect(popupHandler).not.toHaveBeenCalled();
     expect(saveHandler).not.toHaveBeenCalled();
   });
 
+  test('late Change listener receives the last Change message and validationFeedback uses its id', () => {
+    const openMsg = { name: 'Open', messageId: 1 };
+    const changeMsg = {
+      name: 'Change',
+      messageId: 2,
+      objectState: { name: '00001' }
+    };
+
+    sdk._handleMessage({ data: openMsg });
+    sdk._handleMessage({ data: changeMsg });
+
+    const lateOpenHandler = jest.fn();
+    const lateChangeHandler = jest.fn();
+
+    sdk.onOpen(lateOpenHandler);
+    sdk.onChange(lateChangeHandler);
+
+    expect(lateOpenHandler).toHaveBeenCalledTimes(1);
+    expect(lateOpenHandler).toHaveBeenCalledWith(openMsg);
+    expect(lateChangeHandler).toHaveBeenCalledTimes(1);
+    expect(lateChangeHandler).toHaveBeenCalledWith(changeMsg);
+
+    expect(sdk.openFeedback()).toMatchObject({
+      name: 'OpenFeedback',
+      correlationId: 1
+    });
+    expect(sdk.validationFeedback(true, '')).toMatchObject({
+      name: 'ValidationFeedback',
+      correlationId: 2,
+      valid: true,
+      message: ''
+    });
+  });
+
+  test('new Open resets cached Change message and id', () => {
+    sdk._handleMessage({ data: { name: 'Open', messageId: 1 } });
+    sdk._handleMessage({ data: { name: 'Change', messageId: 2 } });
+    sdk._handleMessage({ data: { name: 'Open', messageId: 3 } });
+
+    const lateChangeHandler = jest.fn();
+    sdk.onChange(lateChangeHandler);
+
+    expect(lateChangeHandler).not.toHaveBeenCalled();
+    expect(sdk._lastChangeMessageId).toBeNull();
+    expect(sdk.validationFeedback(true)).toBeNull();
+  });
+
   test('replay does not happen twice for the same callback and is cleared by destroy', () => {
-    const handler = jest.fn();
+    const openHandler = jest.fn();
+    const changeHandler = jest.fn();
 
     sdk._handleMessage({ data: { name: 'Open', messageId: 1 } });
+    sdk._handleMessage({ data: { name: 'Change', messageId: 2 } });
 
-    sdk.onOpen(handler);
-    sdk.onOpen(handler);
+    sdk.onOpen(openHandler);
+    sdk.onOpen(openHandler);
+    sdk.onChange(changeHandler);
+    sdk.onChange(changeHandler);
 
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(openHandler).toHaveBeenCalledTimes(1);
+    expect(changeHandler).toHaveBeenCalledTimes(1);
 
     sdk.destroy();
+    expect(sdk._lastOpenMessage).toBeNull();
+    expect(sdk._lastChangeMessage).toBeNull();
+    expect(sdk._lastOpenMessageId).toBeNull();
+    expect(sdk._lastChangeMessageId).toBeNull();
+
     sdk = window.WidgetSDK.create({ debug: true });
 
-    const afterDestroy = jest.fn();
-    sdk.onOpen(afterDestroy);
+    const afterDestroyOpen = jest.fn();
+    const afterDestroyChange = jest.fn();
+    sdk.onOpen(afterDestroyOpen);
+    sdk.onChange(afterDestroyChange);
 
-    expect(afterDestroy).not.toHaveBeenCalled();
+    expect(afterDestroyOpen).not.toHaveBeenCalled();
+    expect(afterDestroyChange).not.toHaveBeenCalled();
   });
 
   test('errors of a replayed listener are caught and logged', () => {
     sdk._handleMessage({ data: { name: 'Open', messageId: 1 } });
+    sdk._handleMessage({ data: { name: 'Change', messageId: 2 } });
 
     const logSpy = jest.spyOn(sdk, '_log');
-    const erroringListener = jest.fn(() => {
-      throw new Error('boom');
+    const erroringOpenListener = jest.fn(() => {
+      throw new Error('boom open');
+    });
+    const erroringChangeListener = jest.fn(() => {
+      throw new Error('boom change');
     });
 
     try {
-      expect(() => sdk.onOpen(erroringListener)).not.toThrow();
-      expect(erroringListener).toHaveBeenCalledTimes(1);
+      expect(() => sdk.onOpen(erroringOpenListener)).not.toThrow();
+      expect(() => sdk.onChange(erroringChangeListener)).not.toThrow();
+      expect(erroringOpenListener).toHaveBeenCalledTimes(1);
+      expect(erroringChangeListener).toHaveBeenCalledTimes(1);
       expect(logSpy).toHaveBeenCalledWith(
-        'Listener error for Open: boom',
+        'Listener error for Open: boom open',
+        'warn'
+      );
+      expect(logSpy).toHaveBeenCalledWith(
+        'Listener error for Change: boom change',
         'warn'
       );
     } finally {
@@ -1291,8 +1366,9 @@ describe('requestUserContextToken', () => {
     respondWith({ name: 'UserContextResponse', token: 'token-2' });
     await expect(second).resolves.toBe('token-2');
 
-    const messageIds = postMessageSpy.mock.calls
-      .map(([message]) => message.messageId);
+    const messageIds = postMessageSpy.mock.calls.map(
+      ([message]) => message.messageId
+    );
     expect(new Set(messageIds).size).toBe(2);
   });
 });
