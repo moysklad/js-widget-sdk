@@ -71,14 +71,19 @@ export declare class WidgetSDKInstance {
   constructor(options?: WidgetSDKCreateOptions);
   debug: boolean;
   /**
-   * Subscribes to a host event. For `Open` the last received message is replayed
-   * to a listener that subscribes after it arrived, so the handler must be idempotent.
+   * Subscribes to a host event. For `Open` and `Change` the last received message
+   * is replayed to a listener that subscribes after it arrived (a new `Open`
+   * clears the cached `Change`), so the handlers must be idempotent.
    */
   on(eventName: string, callback: WidgetListener): () => void;
   /** Same as `on('Open', callback)`: replays the last `Open` to a late subscriber. */
   onOpen(callback: WidgetListener): () => void;
   onOpenPopup(callback: WidgetListener): () => void;
   onSave(callback: WidgetListener): () => void;
+  /**
+   * Same as `on('Change', callback)`: replays the last `Change` of the current
+   * opening to a late subscriber (cleared on a new `Open`).
+   */
   onChange(callback: WidgetListener): () => void;
   off(eventName: string, callback: WidgetListener): void;
   sendRequest(

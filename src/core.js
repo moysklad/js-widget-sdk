@@ -77,6 +77,7 @@ export class WidgetSDKInstance {
     this._lastOpenMessageId = null;
     this._lastChangeMessageId = null;
     this._lastOpenMessage = null;
+    this._lastChangeMessage = null;
 
     this._handleMessage = this._handleMessage.bind(this);
 
@@ -181,8 +182,11 @@ export class WidgetSDKInstance {
     if (name === 'Open') {
       this._lastOpenMessageId = message.messageId;
       this._lastOpenMessage = message;
+      this._lastChangeMessageId = null;
+      this._lastChangeMessage = null;
     } else if (name === 'Change') {
       this._lastChangeMessageId = message.messageId;
+      this._lastChangeMessage = message;
     }
 
     if (name && this._listeners.has(name)) {
@@ -238,12 +242,16 @@ export class WidgetSDKInstance {
 
       this._listeners.set(eventName, listeners);
 
-      // Host sends `Open` right after the iframe loads, often before the widget
-      // has mounted its UI and subscribed. Replay the last `Open` to a late
-      // listener so it can still send `OpenFeedback` and read the context.
+      // Host sends `Open` (and sometimes `Change`) right after the iframe loads,
+      // often before the widget has mounted its UI and subscribed. Replay the
+      // last `Open` / `Change` to a late listener so it can still send
+      // `OpenFeedback` / `ValidationFeedback` and read the latest state.
       if (eventName === 'Open' && this._lastOpenMessage) {
         this._log(() => `Replaying last Open to a late listener`);
         this._callListener(eventName, callback, this._lastOpenMessage);
+      } else if (eventName === 'Change' && this._lastChangeMessage) {
+        this._log(() => `Replaying last Change to a late listener`);
+        this._callListener(eventName, callback, this._lastChangeMessage);
       }
     }
 
@@ -585,7 +593,10 @@ export class WidgetSDKInstance {
   destroy() {
     this._disposeAutoResizeIframe();
     this._listeners.clear();
+    this._lastOpenMessageId = null;
+    this._lastChangeMessageId = null;
     this._lastOpenMessage = null;
+    this._lastChangeMessage = null;
     this._pendingRequests.forEach((pending) => {
       try {
         clearTimer(pending.timeoutId);
